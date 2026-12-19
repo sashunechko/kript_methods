@@ -1,0 +1,335 @@
+# Решение квадратных уравнений В GF(p)
+# Методы:
+# 1. Тонелли - Шенкса
+# 2. Чиполлы
+
+def is_prime(p):
+    return p >= 2 and all(
+        p % d != 0 for d in range(2, int(p ** 0.5) + 1)
+    )
+
+def input_integer(message):
+
+    while True:
+        try:
+            return int(input(message))
+
+        except ValueError:
+            print("Ошибка! Введите целое число.")
+
+
+def input_field():
+
+    while True:
+
+        p = input_integer("Введите характеристику поля p: ")
+
+        if p > 2 and p % 2 == 1 and is_prime(p):
+            return p
+
+        print("Ошибка! p должно быть нечётным простым числом.")
+
+
+# Символ Лежандра
+# (a/p) = 0 если a = 0
+# (a/p) = 1 если a квадратичный вычет
+# (a/p) = -1 если a квадратичный невычет
+
+def legendre_symbol(a, p):
+    a %= p
+
+    if a == 0:
+        return 0
+
+    result = pow(a, (p - 1) // 2, p)
+
+    if result == 1:
+        return 1
+
+    return -1
+
+
+# Тонелли - Шенкса
+# Нахождение квадратного корня:
+# s^2 = a (mod p)
+
+def tonelli_shanks(a, p):
+
+    a %= p
+
+    if a == 0:
+        return 0
+
+    # Проверка существования квадратного корня
+    if legendre_symbol(a, p) != 1:
+        return None
+
+    # случай: p = 3 (mod 4)
+    if p % 4 == 3:
+        return pow(a, (p + 1) // 4, p)
+
+    # Представляем p - 1 = q * 2^s,
+    # где q нечётное
+
+    q = p - 1
+    s = 0
+
+    while q % 2 == 0:
+        q //= 2
+        s += 1
+
+    # Находим квадратичный невычет z
+
+    z = 2
+
+    while legendre_symbol(z, p) != -1:
+        z += 1
+
+    m = s
+    c = pow(z, q, p)
+    t = pow(a, q, p)
+    r = pow(a, (q + 1) // 2, p)
+
+    while t != 1:
+
+        i = 1
+        temp = (t * t) % p
+
+        while i < m and temp != 1:
+            temp = (temp * temp) % p
+            i += 1
+
+        if i == m:
+            return None
+
+        b = pow(c, 1 << (m - i - 1), p)
+
+        r = (r * b) % p
+        t = (t * b * b) % p
+        c = (b * b) % p
+
+        m = i
+
+    return r
+
+# умножение пар для метода чиполлы
+# Представление u + v*sqrt(w)
+def pair_multiply(a, b, w, p):
+
+    u1, v1 = a
+    u2, v2 = b
+
+    result_u = (u1 * u2 + v1 * v2 * w) % p
+    result_v = (u1 * v2 + u2 * v1) % p
+
+    return (result_u, result_v)
+
+def pair_power(base, n, w, p):
+
+    result = (1, 0)
+
+    while n > 0:
+
+        if n & 1:
+            result = pair_multiply(result, base, w, p)
+
+        base = pair_multiply(base, base, w, p)
+
+        n >>= 1
+
+    return result
+
+
+# Нахождение s из равенства:
+# s^2 = a (mod p)
+
+def cipolla(a, p):
+
+    a %= p
+
+    if a == 0:
+        return 0
+
+    # Проверяем существование корня
+
+    if legendre_symbol(a, p) != 1:
+        return None
+
+    # Подбираем t, чтобы w = t^2 - a
+    # был квадратичным невычетом
+
+    t = None
+
+    for candidate in range(p):
+
+        w = (candidate * candidate - a) % p
+
+        if legendre_symbol(w, p) == -1:
+            t = candidate
+            break
+
+    if t is None:
+        return None
+
+    w = (t * t - a) % p
+
+    # Вычисляем (t + sqrt(w))^((p+1)/2)
+
+    base = (t, 1)
+
+    result = pair_power(
+        base,
+        (p + 1) // 2,
+        w,
+        p
+    )
+
+    if result[1] != 0:
+        return None
+
+    return result[0]
+
+
+def discriminant(a, b, c, p):
+
+    return (b * b - 4 * a * c) % p
+
+
+# x = (-b +/- sqrt(Delta)) / (2a)
+
+def get_roots(a, b, sqrt_delta, p):
+
+    denominator = (2 * a) % p
+
+    inverse_denominator = pow(
+        denominator, p - 2, p
+    )
+
+    x1 = ((-b + sqrt_delta) * inverse_denominator) % p
+    x2 = ((-b - sqrt_delta) * inverse_denominator) % p
+
+    if x1 == x2:
+        return [x1]
+
+    return sorted([x1, x2])
+
+
+def solve_equation(a, b, c, p, method, method_name):
+
+    print("\n" + "=" * 60)
+    print(method_name)
+    print("=" * 60)
+
+    delta = discriminant(a, b, c, p)
+
+    print("\nДискриминант:")
+    print("Delta = b^2 - 4ac (mod p)")
+    print("Delta =", delta)
+
+    # Извлечение квадратного корня
+
+    sqrt_delta = method(delta, p)
+
+    # Проверяем отсутствие квадратного корня
+
+    if sqrt_delta is None:
+
+        print("\nДискриминант является квадратичным невычетом.")
+        print("Квадратного корня нет.")
+        print("Уравнение не имеет корней в данном поле.")
+
+        return []
+
+    print("\nКвадратный корень из дискриминанта:")
+    print("sqrt(Delta) =", sqrt_delta)
+
+    # Получение корней
+
+    roots = get_roots(a, b, sqrt_delta, p)
+
+    if delta == 0:
+
+        print("\nДискриминант равен нулю.")
+        print("Уравнение имеет один корень кратности 2.")
+
+    else:
+
+        print("\nДискриминант является квадратичным вычетом.")
+        print("Уравнение имеет два различных корня.")
+
+    print("\nКорни уравнения:")
+
+    for i, root in enumerate(roots, start=1):
+
+        print(f"x{i} =", root)
+
+        # Проверка подстановкой
+
+        check = (
+            a * root * root +
+            b * root +
+            c
+        ) % p
+
+        print(
+            f"Проверка для x{i}:",
+            check,
+            "(должно быть 0)"
+        )
+
+    return roots
+
+
+print("=" * 60)
+print("РЕШЕНИЕ КВАДРАТНЫХ УРАВНЕНИЙ В GF(p)")
+print("=" * 60)
+
+p = input_field()
+
+print("\nИспользуется конечное поле GF(", p, ")", sep="")
+
+print("\nВведите коэффициенты уравнения:")
+print("a*x^2 + b*x + c = 0")
+
+while True:
+
+    a = input_integer("Введите a: ") % p
+
+    if a != 0:
+        break
+
+    print("Ошибка! Коэффициент a не должен быть равен нулю.")
+
+
+b = input_integer("Введите b: ") % p
+c = input_integer("Введите c: ") % p
+
+
+print("\n" + "=" * 60)
+print("ИСХОДНОЕ УРАВНЕНИЕ")
+print("=" * 60)
+
+print("a =", a)
+print("b =", b)
+print("c =", c)
+
+print(f"Уравнение: {a}*x^2 + {b}*x + {c} = 0")
+print(f"Вычисления выполняются по модулю {p}.")
+
+solve_equation(
+    a,
+    b,
+    c,
+    p,
+    tonelli_shanks,
+    "МЕТОД ТОНЕЛЛИ - ШЕНКСА"
+)
+
+solve_equation(
+    a,
+    b,
+    c,
+    p,
+    cipolla,
+    "МЕТОД ЧИПОЛЛЫ"
+)

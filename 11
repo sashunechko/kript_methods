@@ -1,0 +1,128 @@
+
+class RC4:
+    def __init__(self, key):
+        if not (1 <= len(key) <= 256):
+            raise ValueError("длина ключа должна быть от 1 до 256 байт")
+
+        self.S = list(range(256))
+
+        j = 0
+        for i in range(256):
+            j = (j + self.S[i] + key[i % len(key)]) % 256
+            self.S[i], self.S[j] = self.S[j], self.S[i]
+
+        self.i = 0
+        self.j = 0
+
+    # генерация псевдослучайного байта RC4
+    def next_byte(self):
+        self.i = (self.i + 1) % 256
+        self.j = (self.j + self.S[self.i]) % 256
+
+        self.S[self.i], self.S[self.j] = (
+            self.S[self.j],
+            self.S[self.i]
+        )
+
+        t = (self.S[self.i] + self.S[self.j]) % 256
+        return self.S[t]
+
+    # генерация байта из диапазона [0, n-1]
+    def next_byte_below(self, n):
+        if not (1 <= n <= 256):
+            raise ValueError("n должно быть от 1 до 256")
+
+        if n == 1:
+            return 0
+
+        limit = 256 - (256 % n)
+
+        while True:
+            value = self.next_byte()
+
+            if value < limit:
+                return value % n
+
+    # генерация случайной перестановки
+    def next_permutation(self, n):
+        if not (1 <= n <= 256):
+            raise ValueError("n должно быть от 1 до 256")
+
+        elements = list(range(n))
+        result = []
+
+        while elements:
+            index = self.next_byte_below(len(elements))
+            result.append(elements.pop(index))
+
+        return result
+
+
+def main():
+    print("генератор RC4")
+
+    while True:
+        key_text = input("введите ключ: ")
+        key = key_text.encode("utf-8")
+
+        try:
+            rc4 = RC4(key)
+            break
+        except ValueError as error:
+            print("ошибка:", error)
+
+    while True:
+        print("\n1. генерация псевдослучайных байтов")
+        print("2. генерация байта из диапазона")
+        print("3. генерация случайной перестановки")
+        print("0. выход")
+
+        choice = input("ваш выбор: ")
+
+        try:
+            if choice == "0":
+                print("завершение программы")
+                break
+
+            elif choice == "1":
+                count = int(input("количество байтов: "))
+
+                if count <= 0:
+                    print("количество должно быть положительным")
+                    continue
+
+                result = bytes(
+                    rc4.next_byte() for _ in range(count)
+                )
+
+                print("псевдослучайные байты:", list(result))
+                print("результат в hex:", result.hex())
+
+            elif choice == "2":
+                n = int(input("введите n (от 1 до 256): "))
+
+                value = rc4.next_byte_below(n)
+
+                print("случайный байт:", value)
+
+            elif choice == "3":
+                n = int(input("введите n (от 1 до 256): "))
+
+                result = rc4.next_permutation(n)
+
+                print("случайная перестановка:", result)
+
+                print(
+                    "проверка перестановки:",
+                    sorted(result) == list(range(n))
+                )
+
+            else:
+                print("неверный выбор")
+
+        except ValueError as error:
+            print("ошибка:", error)
+
+
+if __name__ == "__main__":
+    main()

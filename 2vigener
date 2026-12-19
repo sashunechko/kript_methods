@@ -1,0 +1,460 @@
+
+import re
+import os
+from collections import Counter
+
+ALPHABET = "abcdefghijklmnopqrstuvwxyz"
+N = 26
+
+# Частоты букв английского языка в процентах
+ENGLISH_FREQ = {
+    'a': 8.167, 'b': 1.492, 'c': 2.782,
+    'd': 4.253, 'e': 12.702, 'f': 2.228,
+    'g': 2.015, 'h': 6.094, 'i': 6.966,
+    'j': 0.153, 'k': 0.772, 'l': 4.025,
+    'm': 2.406, 'n': 6.749, 'o': 7.507,
+    'p': 1.929, 'q': 0.095, 'r': 5.987,
+    's': 6.327, 't': 9.056, 'u': 2.758,
+    'v': 0.978, 'w': 2.360, 'x': 0.150,
+    'y': 1.974, 'z': 0.074
+}
+
+
+# Нормализация текста
+def normalize(text):
+    return re.sub(r"[^a-z]", "", text.lower())
+
+
+# Шифрование Виженера
+def encrypt_vigenere(text, key):
+    text = normalize(text)
+    key = normalize(key)
+
+    if not key:
+        raise ValueError("Ключ не должен быть пустым.")
+
+    result = ""
+
+    for i, char in enumerate(text):
+        p = ALPHABET.index(char)
+        k = ALPHABET.index(key[i % len(key)])
+        c = (p + k) % N
+        result += ALPHABET[c]
+
+    return result
+
+
+# Расшифрование Виженера
+def decrypt_vigenere(ciphertext, key):
+    ciphertext = normalize(ciphertext)
+    key = normalize(key)
+
+    if not key:
+        raise ValueError("Ключ не должен быть пустым.")
+
+    result = ""
+
+    for i, char in enumerate(ciphertext):
+        c = ALPHABET.index(char)
+        k = ALPHABET.index(key[i % len(key)])
+        p = (c - k) % N
+        result += ALPHABET[p]
+
+    return result
+
+
+# Индекс совпадений
+def index_of_coincidence(text):
+    m = len(text)
+
+    if m < 2:
+        return 0
+
+    counts = Counter(text)
+
+    return sum(
+        count * (count - 1)
+        for count in counts.values()
+    ) / (m * (m - 1))
+
+
+# Разбиение текста на группы
+def split_into_groups(text, key_length):
+    return [
+        text[i::key_length]
+        for i in range(key_length)
+    ]
+
+
+# 6. Оценка длины ключа
+def estimate_key_length(ciphertext, max_length=20):
+    text = normalize(ciphertext)
+
+    if len(text) < 100:
+        raise ValueError(
+            "Текст слишком короткий для надежного криптоанализа. "
+            "Введите более длинный текст."
+        )
+
+    max_length = min(max_length, len(text) // 2)
+
+    results = {}
+
+    print("\nОЦЕНКА ДЛИНЫ КЛЮЧА")
+    print("Длина ключа | Средний индекс совпадений")
+
+    for r in range(1, max_length + 1):
+        groups = split_into_groups(text, r)
+
+        indexes = [
+            index_of_coincidence(group)
+            for group in groups
+            if len(group) >= 2
+        ]
+
+        if not indexes:
+            continue
+
+        average_ic = sum(indexes) / len(indexes)
+        results[r] = average_ic
+
+        print(f"{r:^12} | {average_ic:.5f}")
+
+    best_length = max(results, key=results.get)
+
+    print(
+        f"\nПредполагаемая длина ключа: {best_length}"
+    )
+
+    return best_length
+
+
+# Взаимный индекс совпадений
+def mutual_index(group1, group2):
+    if not group1 or not group2:
+        return 0
+
+    count1 = Counter(group1)
+    count2 = Counter(group2)
+
+    result = 0
+
+    for letter in ALPHABET:
+        f1 = count1[letter] / len(group1)
+        f2 = count2[letter] / len(group2)
+        result += f1 * f2
+
+    return result
+
+
+# Сдвиг букв группы
+def shift_group(group, shift):
+    return "".join(
+        ALPHABET[
+            (ALPHABET.index(letter) - shift) % N
+        ]
+        for letter in group
+    )
+
+
+# Определение относительных сдвигов
+def find_relative_shifts(groups):
+    first_group = groups[0]
+    relative_shifts = [0]
+
+    for i in range(1, len(groups)):
+        best_shift = 0
+        best_mi = -1
+
+        for shift in range(N):
+            shifted_group = shift_group(
+                groups[i], shift
+            )
+
+            mi = mutual_index(
+                first_group,
+                shifted_group
+            )
+
+            if mi > best_mi:
+                best_mi = mi
+                best_shift = shift
+
+        relative_shifts.append(best_shift)
+
+    return relative_shifts
+
+
+# Оценка частот расшифрованного текста
+def chi_squared(text):
+    counts = Counter(text)
+    total = len(text)
+
+    if total == 0:
+        return float("inf")
+
+    score = 0
+
+    for letter in ALPHABET:
+        expected = total * ENGLISH_FREQ[letter] / 100
+        actual = counts[letter]
+
+        if expected > 0:
+            score += (
+                (actual - expected) ** 2 / expected
+            )
+
+    return score
+
+
+# Перебор общего сдвига
+def find_best_key(ciphertext, relative_shifts):
+    best_key = None
+    best_text = None
+    best_score = float("inf")
+
+    for first_shift in range(N):
+        key_numbers = [
+            (first_shift + shift) % N
+            for shift in relative_shifts
+        ]
+
+        key = "".join(
+            ALPHABET[number]
+            for number in key_numbers
+        )
+
+        decrypted = decrypt_vigenere(
+            ciphertext, key
+        )
+
+        score = chi_squared(decrypted)
+
+        if score < best_score:
+            best_score = score
+            best_key = key
+            best_text = decrypted
+
+    return best_key, best_text
+
+
+# Сокращение повторяющегося ключа
+def reduce_key(key):
+    for length in range(1, len(key) + 1):
+        if len(key) % length == 0:
+            if key == key[:length] * (len(key) // length):
+                return key[:length]
+
+    return key
+
+
+# Полный криптоанализ
+def crack_vigenere(ciphertext, show_result=True):
+    text = normalize(ciphertext)
+
+    if not text:
+        raise ValueError("Текст пуст.")
+
+    # Этап 1. Определение длины ключа
+    key_length = estimate_key_length(text)
+
+    # Этап 2. Разбиение на группы
+    groups = split_into_groups(text, key_length)
+
+    # Этап 3. Определение относительных сдвигов
+    relative_shifts = find_relative_shifts(groups)
+
+    # Этап 4. Перебор общего сдвига
+    best_key, decrypted = find_best_key(
+        text, relative_shifts
+    )
+
+    # Этап 5. Сокращение повторяющегося ключа
+    best_key = reduce_key(best_key)
+
+    # Повторное расшифрование сокращенным ключом
+    decrypted = decrypt_vigenere(text, best_key)
+
+    if show_result:
+        print("\nРЕЗУЛЬТАТ КРИПТОАНАЛИЗА")
+        print("Предполагаемый ключ:", best_key)
+        print("\nРасшифрованный текст:")
+        print(decrypted)
+
+    return best_key, decrypted
+
+
+# Подсчет точности
+def calculate_accuracy(original, decrypted):
+    original = normalize(original)
+    decrypted = normalize(decrypted)
+
+    if not original or len(original) != len(decrypted):
+        return 0
+
+    correct = sum(
+        a == b
+        for a, b in zip(original, decrypted)
+    )
+
+    return correct / len(original) * 100
+
+def read_file(filename):
+    with open(filename, "r", encoding="utf-8") as file:
+        return file.read()
+
+def save_file(filename, text):
+    with open(filename, "w", encoding="utf-8") as file:
+        file.write(text)
+
+
+# Шифрование исходного текста из файла
+def encrypt_file():
+    try:
+        original = read_file("original.txt")
+    except FileNotFoundError:
+        print("Ошибка: файл original.txt не найден.")
+        return
+
+    key = input("Введите ключ шифрования: ")
+
+    if not normalize(original) or not normalize(key):
+        print("Ошибка: текст и ключ должны содержать буквы a-z.")
+        return
+
+    ciphertext = encrypt_vigenere(original, key)
+
+    save_file("text.txt", ciphertext)
+
+    print("\nТекст успешно зашифрован.")
+    print("Шифртекст сохранен в text.txt")
+
+
+# 
+def analyze_file():
+    try:
+        ciphertext = read_file("text.txt")
+    except FileNotFoundError:
+        print("Ошибка: файл text.txt не найден.")
+        return
+
+    if not normalize(ciphertext):
+        print("Ошибка: файл не содержит букв a-z.")
+        return
+
+    try:
+        key, decrypted = crack_vigenere(
+            ciphertext,
+            show_result=False
+        )
+
+        save_file("result.txt", decrypted)
+
+        print("\nРЕЗУЛЬТАТ")
+        print("Предполагаемый ключ:", key)
+        print("Расшифрованный текст сохранен в result.txt")
+
+        if os.path.exists("original.txt"):
+            original = read_file("original.txt")
+
+            accuracy = calculate_accuracy(
+                original, decrypted
+            )
+
+            print(
+                f"Точность расшифрования: {accuracy:.2f}%"
+            )
+
+    except ValueError as error:
+        print("Ошибка:", error)
+
+
+#
+def main():
+    print("=" * 50)
+    print("КРИПТОАНАЛИЗ ШИФРА ВИЖЕНЕРА")
+    print("=" * 50)
+
+    print("\n1. Зашифровать текст из original.txt")
+    print("2. Зашифровать и расшифровать введенный текст")
+    print("3. Зашифровать и выполнить криптоанализ")
+    print("4. Криптоанализ текста из text.txt")
+
+    choice = input("\nВыберите режим: ")
+
+    # Режим 
+    if choice == "1":
+        encrypt_file()
+
+    # Режим 
+    elif choice == "2":
+        original = input("\nВведите обычный текст: ")
+        key = input("Введите ключ шифрования: ")
+
+        if not normalize(original) or not normalize(key):
+            print("Ошибка: введите текст и ключ из латинских букв a-z.")
+            return
+
+        ciphertext = encrypt_vigenere(original, key)
+
+        print("\nЗАШИФРОВАННЫЙ ТЕКСТ:")
+        print(ciphertext)
+
+        decrypted = decrypt_vigenere(ciphertext, key)
+
+        print("\nРАСШИФРОВАННЫЙ ТЕКСТ:")
+        print(decrypted)
+
+        accuracy = calculate_accuracy(original, decrypted)
+        print(f"\nТочность расшифрования: {accuracy:.2f}%")
+
+    # Режим 
+    elif choice == "3":
+        original = input("\nВведите обычный текст: ")
+        key = input("Введите ключ шифрования: ")
+
+        if not normalize(original) or not normalize(key):
+            print("Ошибка: введите текст и ключ из латинских букв a-z.")
+            return
+
+        ciphertext = encrypt_vigenere(original, key)
+
+        print("\nЗАШИФРОВАННЫЙ ТЕКСТ:")
+        print(ciphertext)
+
+        print("\nВЫПОЛНЕНИЕ КРИПТОАНАЛИЗА...")
+
+        try:
+            found_key, decrypted = crack_vigenere(
+                ciphertext,
+                show_result=False
+            )
+
+            print("\nРЕЗУЛЬТАТ КРИПТОАНАЛИЗА")
+            print("Введенный ключ:", normalize(key))
+            print("Предполагаемый ключ:", found_key)
+
+            print("\nПредполагаемый исходный текст:")
+            print(decrypted)
+
+            accuracy = calculate_accuracy(
+                original, decrypted
+            )
+
+            print(
+                f"\nТочность расшифрования: {accuracy:.2f}%"
+            )
+
+        except ValueError as error:
+            print("Ошибка:", error)
+
+    # 
+    elif choice == "4":
+        analyze_file()
+
+    else:
+        print("Неверный выбор.")
+
+
+if __name__ == "__main__":
+    main()

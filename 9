@@ -1,0 +1,274 @@
+ # три схемы электронной цифровой подписи
+import hashlib
+import secrets
+import math
+
+
+def hash_to_int(message, modulus):
+    digest = hashlib.sha256(message).digest()
+    value = int.from_bytes(digest, "big") % modulus
+    return value if value != 0 else 1
+
+
+
+# слепая подпись rsa
+try:
+    from Crypto.PublicKey import RSA
+    HAS_RSA = True
+except ImportError:
+    HAS_RSA = False
+
+
+def rsa_blind_demo():
+    if not HAS_RSA:
+        print("не установлена библиотека pycryptodome")
+        return
+
+    key = RSA.generate(2048)
+
+    n = key.n
+    e = key.e
+    d = key.d
+
+    message = b"Blind RSA signature demo"
+
+    m = int.from_bytes(
+        hashlib.sha256(message).digest(), "big"
+    ) % n
+
+    # ослепление сообщения
+    while True:
+        r = secrets.randbelow(n - 2) + 2
+        if math.gcd(r, n) == 1:
+            break
+
+    m_blind = (m * pow(r, e, n)) % n
+
+    # формирование слепой подписи
+    s_blind = pow(m_blind, d, n)
+
+    # снятие ослепления
+    r_inverse = pow(r, -1, n)
+    signature = (s_blind * r_inverse) % n
+
+    # проверка исходного сообщения
+    valid = pow(signature, e, n) == m
+
+    # изменение сообщения
+    changed_message = message + b" changed"
+
+    changed_m = int.from_bytes(
+        hashlib.sha256(changed_message).digest(), "big"
+    ) % n
+
+    # проверка изменённого сообщения
+    changed_valid = pow(signature, e, n) == changed_m
+
+    print("слепая подпись rsa")
+    print("-" * 50)
+    print("исходное сообщение:", message.decode())
+    print("хеш сообщения:", format(m, "x"))
+    print("ослепленное сообщение:", format(m_blind, "x"))
+    print("слепая подпись:", format(s_blind, "x"))
+    print("итоговая подпись:", format(signature, "x"))
+    print("проверка исходного сообщения:", valid)
+    print("измененное сообщение:", changed_message.decode())
+    print("проверка измененного сообщения:", changed_valid)
+
+
+# подпись на основе дискретного логарифмирования
+def gost94_sign(message, x, p, q, a):
+    e = hash_to_int(message, q)
+
+    while True:
+        k = secrets.randbelow(q - 1) + 1
+
+        r = pow(a, k, p) % q
+
+        if r == 0:
+            continue
+
+        s = (x * r + k * e) % q
+
+        if s == 0:
+            continue
+
+        return r, s
+
+
+def gost94_verify(message, signature, y, p, q, a):
+    r, s = signature
+
+    if not (0 < r < q and 0 < s < q):
+        return False
+
+    if not (1 < y < p):
+        return False
+
+    if pow(y, q, p) != 1:
+        return False
+
+    e = hash_to_int(message, q)
+
+    v = pow(e, q - 2, q)
+
+    z1 = (s * v) % q
+    z2 = ((q - r) * v) % q
+
+    u = (
+        pow(a, z1, p) * pow(y, z2, p)
+    ) % p % q
+
+    return u == r
+
+
+def gost94_demo():
+    p = 359
+    q = 179
+    a = 2
+
+    if pow(a, q, p) != 1 or a == 1:
+        print("ошибка параметров")
+        return
+
+    x = secrets.randbelow(q - 2) + 1
+    y = pow(a, x, p)
+
+    message = b"GOST R 34.10-94 demo message"
+
+    signature = gost94_sign(
+        message, x, p, q, a
+    )
+
+    # проверка исходного сообщения
+    valid = gost94_verify(
+        message, signature, y, p, q, a
+    )
+
+    # изменение сообщения
+    changed_message = message + b" changed"
+
+    # проверка изменённого сообщения
+    changed_valid = gost94_verify(
+        changed_message, signature, y, p, q, a
+    )
+
+    print("подпись на основе дискретного логарифмирования")
+    print("-" * 50)
+    print("исходное сообщение:", message.decode())
+    print("параметр p:", p)
+    print("параметр q:", q)
+    print("параметр a:", a)
+    print("закрытый ключ:", x)
+    print("открытый ключ:", y)
+    print("подпись r:", signature[0])
+    print("подпись s:", signature[1])
+    print("проверка исходного сообщения:", valid)
+    print("измененное сообщение:", changed_message.decode())
+    print("проверка измененного сообщения:", changed_valid)
+
+
+
+# 3. электронная подпись по гост р 34.10-2012
+
+def gost2012_demo():
+    try:
+        import gostcrypto
+    except ImportError:
+        print("не установлена библиотека gostcrypto")
+        print("установите ее командой pip install gostcrypto")
+        return
+
+    # параметры эллиптической кривой tc26
+    curve = gostcrypto.gostsignature.CURVES_R_1323565_1_024_2019[
+        "id-tc26-gost-3410-2012-256-paramSetB"
+    ]
+
+    sign_obj = gostcrypto.gostsignature.new(
+        gostcrypto.gostsignature.MODE_256,
+        curve
+    )
+
+    q = curve["q"]
+
+    # генерация закрытого ключа
+    private_value = secrets.randbelow(q - 1) + 1
+
+    private_key = bytearray(
+        private_value.to_bytes(32, "big")
+    )
+
+    # генерация открытого ключа
+    public_key = sign_obj.public_key_generate(
+        private_key
+    )
+
+    message = b"GOST R 34.10-2012 demo message"
+
+    # хеширование исходного сообщения
+    hash_obj = gostcrypto.gosthash.new(
+        "streebog256",
+        data=message
+    )
+
+    digest = bytearray(hash_obj.digest())
+
+    # формирование подписи
+    signature = sign_obj.sign(
+        private_key,
+        digest
+    )
+
+    # проверка исходного сообщения
+    valid = sign_obj.verify(
+        public_key,
+        digest,
+        signature
+    )
+
+    # изменение сообщения
+    changed_message = message + b" changed"
+
+    changed_hash = gostcrypto.gosthash.new(
+        "streebog256",
+        data=changed_message
+    )
+
+    changed_digest = bytearray(changed_hash.digest())
+
+    # проверка изменённого сообщения
+    changed_valid = sign_obj.verify(
+        public_key,
+        changed_digest,
+        signature
+    )
+
+    print("электронная подпись по гост р 34.10-2012")
+    print("-" * 50)
+    print("исходное сообщение:", message.decode())
+    print("алгоритм хеширования: стрибог-256")
+    print("набор параметров кривой: tc26 paramsetb")
+    print("закрытый ключ:", private_key.hex())
+    print("открытый ключ:", public_key.hex())
+    print("хеш сообщения:", digest.hex())
+    print("подпись:", signature.hex())
+    print("проверка исходного сообщения:", valid)
+    print("измененное сообщение:", changed_message.decode())
+    print("проверка измененного сообщения:", changed_valid)
+
+
+if __name__ == "__main__":
+
+    print("1. слепая подпись rsa")
+    print("-" * 50)
+    rsa_blind_demo()
+
+    print()
+    print("2. подпись на основе дискретного логарифмирования")
+    print("-" * 50)
+    gost94_demo()
+
+    print()
+    print("3. подпись по гост р 34.10-2012")
+    print("-" * 50)
+    gost2012_demo()

@@ -1,0 +1,251 @@
+# ТЕСТ МИЛЛЕРА - РАБИНА
+import secrets
+from math import isqrt
+
+
+def is_prime(p):
+
+    return p >= 2 and all(
+        p % d != 0
+        for d in range(2, isqrt(p) + 1)
+    )
+
+
+# Все простые числа до 500 включительно
+SMALL_PRIMES = [
+    p for p in range(2, 501)
+    if is_prime(p)
+]
+
+
+
+def input_integer(message):
+
+    while True:
+        try:
+            return int(input(message))
+
+        except ValueError:
+            print("Ошибка! Введите целое число.")
+
+
+#
+def input_number():
+
+    while True:
+
+        n = input_integer("Введите число n: ")
+
+        if n >= 2:
+            return n
+
+        print("Ошибка! Число n должно быть не меньше 2.")
+
+
+
+def input_rounds():
+
+    while True:
+
+        k = input_integer("Введите количество раундов: ")
+
+        if k > 0:
+            return k
+
+        print("Ошибка! Количество раундов должно быть положительным.")
+
+
+# тест Рабина Миллера
+
+def miller_rabin(n, k):
+
+    # Проверка малых простых чисел
+
+    if n in SMALL_PRIMES:
+
+        return "small_prime", [], None
+
+    # Проверка чётных чисел
+
+    if n % 2 == 0:
+
+        return "even", [], 2
+
+    # Проверка делимости на малые простые числа
+
+    for p in SMALL_PRIMES[1:]:
+
+        if n % p == 0:
+
+            return "small_divisor", [], p
+
+    # Представляем n - 1 в виде:
+    # n - 1 = 2^s * d, где d нечётное
+
+    d = n - 1
+    s = 0
+
+    while d % 2 == 0:
+
+        d //= 2
+        s += 1
+
+    print("\nПредставление числа n - 1:")
+    print(f"{n} - 1 = 2^{s} * {d}")
+
+    bases = []
+
+    # Выполнение k раундов
+
+    for round_number in range(1, k + 1):
+
+        # Случайный выбор основания:
+        # 2 <= a <= n - 2
+
+        a = secrets.randbelow(n - 3) + 2
+
+        bases.append(a)
+
+        print(f"\nРаунд {round_number}")
+        print("Выбранное основание a =", a)
+
+        # Вычисление a^d mod n
+
+        x = pow(a, d, n)
+
+        print("a^d mod n =", x)
+
+        # Проверка первого условия
+
+        if x == 1 or x == n - 1:
+
+            print("Основание прошло проверку.")
+            continue
+
+        # Последовательное возведение в квадрат
+
+        passed = False
+
+        for j in range(s - 1):
+
+            x = (x * x) % n
+
+            print(f"Возведение в квадрат {j + 1}: x =", x)
+
+            if x == n - 1:
+
+                passed = True
+                break
+
+            if x == 1:
+                break
+
+        if passed:
+
+            print("Основание прошло проверку.")
+
+        else:
+
+            print("\nНайден свидетель составности.")
+            print("Число n является составным.")
+
+            return "composite", bases, a
+
+    # Все раунды успешно пройдены
+
+    return "probable_prime", bases, None
+
+
+def show_result(n, k, result):
+
+    status, bases, witness = result
+
+    print("\n" + "=" * 60)
+    print("РЕЗУЛЬТАТ ТЕСТА МИЛЛЕРА - РАБИНА")
+    print("=" * 60)
+
+    print("Проверяемое число:", n)
+
+    # Число входит в список малых простых
+
+    if status == "small_prime":
+
+        print("\nЧисло является малым простым.")
+        print("Результат: ВЕРОЯТНО ПРОСТОЕ.")
+        print("Простота этого числа установлена точно.")
+
+    # Чётное число
+
+    elif status == "even":
+
+        print("\nЧисло чётное и больше 2.")
+        print("Результат: СОСТАВНОЕ.")
+
+    # Найден малый простой делитель
+
+    elif status == "small_divisor":
+
+        print("\nНайден малый простой делитель:", witness)
+        print("Результат: СОСТАВНОЕ.")
+
+    #Найден делитель
+
+    elif status == "composite":
+
+        print("\nОснование, обнаружившее составность:", witness)
+        print("Использованные основания:", bases)
+        print("Результат: СОСТАВНОЕ.")
+
+    # Все раунды пройдены
+
+    elif status == "probable_prime":
+
+        print("\nКоличество выполненных раундов:", k)
+        print("Использованные основания:", bases)
+
+        print("\nРЕЗУЛЬТАТ: ВЕРОЯТНО ПРОСТОЕ.")
+
+        print("\nОценка вероятности ошибки:")
+
+        print(f"P(ошибки) <= 1 / 4^{k}")
+
+        print(f"P(ошибки) <= 1 / {4 ** k}")
+
+        if k <= 100:
+
+            probability = 100 / (4 ** k)
+
+            print(
+                f"В процентах: не более {probability:.12g}%"
+            )
+
+        print(
+            "\nЧем больше раундов, тем меньше "
+            "вероятность ошибки."
+        )
+
+
+print("=" * 60)
+print("ТЕСТИРОВАНИЕ ЧИСЕЛ НА ПРОСТОТУ")
+print("ТЕСТ МИЛЛЕРА - РАБИНА")
+print("=" * 60)
+
+print("\nПредварительная проверка:")
+print("Используются малые простые числа до 500 включительно.")
+print("Количество малых простых чисел:", len(SMALL_PRIMES))
+
+
+n = input_number()
+
+k = input_rounds()
+
+result = miller_rabin(n, k)
+
+show_result(n, k, result)
+
+
+# 499
+# 100
+# 501
+# 503
+# 256027

@@ -1,0 +1,87 @@
+from Crypto.Cipher import AES
+from gostcrypto import gosthash
+
+
+# AES-MMO — хеш 128 бит
+
+def pad_mmo(data):
+    bit_length = len(data) * 8
+    padded = bytearray(data)
+
+    padded.append(0x80)
+
+    while (len(padded) + 8) % 16 != 0:
+        padded.append(0x00)
+
+    padded.extend(bit_length.to_bytes(8, "big"))
+
+    return bytes(padded)
+
+
+def mmo_hash(data):
+    h = bytes(16)
+
+    for i in range(0, len(pad_mmo(data)), 16):
+        block = pad_mmo(data)[i:i + 16]
+
+        aes = AES.new(h, AES.MODE_ECB)
+        encrypted = aes.encrypt(block)
+
+        # Функция сжатия Matyas–Meyer–Oseas
+        h = bytes(a ^ b for a, b in zip(encrypted, h))
+
+    return h
+
+
+# СТРИБОГ ПО ГОСТ Р 34.11-2012
+
+def streebog_256(data):
+    hash_object = gosthash.new("streebog256", data=data)
+    return hash_object.digest()
+
+
+def streebog_512(data):
+    hash_object = gosthash.new("streebog512", data=data)
+    return hash_object.digest()
+
+
+# ГЛАВНАЯ ПРОГРАММА
+
+def main():
+    while True:
+        print("\nКРИПТОГРАФИЧЕСКОЕ ХЕШИРОВАНИЕ")
+        print("1. AES-MMO — 128 бит")
+        print("2. Стрибог-256")
+        print("3. Стрибог-512")
+        print("0. Выход")
+
+        choice = input("Выберите режим: ").strip()
+
+        if choice == "0":
+            print("Выход из программы.")
+            break
+
+        if choice not in ("1", "2", "3"):
+            print("Неверный пункт меню.")
+            continue
+
+        message = input("Введите исходный текст: ")
+        data = message.encode("utf-8")
+
+        if choice == "1":
+            digest = mmo_hash(data)
+            print("\nХеш AES-MMO (128 бит):")
+
+        elif choice == "2":
+            digest = streebog_256(data)
+            print("\nХеш Стрибог-256:")
+
+        else:
+            digest = streebog_512(data)
+            print("\nХеш Стрибог-512:")
+
+        print(digest.hex())
+
+
+if __name__ == "__main__":
+    main()

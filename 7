@@ -1,0 +1,408 @@
+def gf_mul(a, b):
+    result = 0
+
+    while b:
+        if b & 1:
+            result ^= a
+
+        a <<= 1
+
+        if a & 0x100:
+            a ^= 0x11B
+
+        b >>= 1
+
+    return result
+
+
+def gf_pow(a, power):
+    result = 1
+
+    while power:
+        if power & 1:
+            result = gf_mul(result, a)
+
+        a = gf_mul(a, a)
+        power >>= 1
+
+    return result
+
+
+def rot_byte(value, shift):
+    return ((value << shift) | (value >> (8 - shift))) & 0xFF
+
+
+def make_sbox():
+    box = []
+
+    for i in range(256):
+        if i == 0:
+            inv = 0
+        else:
+            inv = gf_pow(i, 254)
+
+        value = (
+            inv ^
+            rot_byte(inv, 1) ^
+            rot_byte(inv, 2) ^
+            rot_byte(inv, 3) ^
+            rot_byte(inv, 4) ^
+            0x63
+        )
+
+        box.append(value)
+
+    return box
+
+
+SBOX = make_sbox()
+INV_SBOX = [0] * 256
+
+for i in range(256):
+    INV_SBOX[SBOX[i]] = i
+
+
+RCON = [
+    0x00, 0x01, 0x02, 0x04, 0x08,
+    0x10, 0x20, 0x40, 0x80, 0x1B, 0x36
+]
+
+
+def sub_word(word):
+    return [SBOX[b] for b in word]
+
+
+def rot_word(word):
+    return word[1:] + word[:1]
+
+
+def expand_key(key):
+    nk = len(key) // 4
+    nr = nk + 6
+
+    words = []
+
+    for i in range(nk):
+        words.append(list(key[4 * i:4 * i + 4]))
+
+    for i in range(nk, 4 * (nr + 1)):
+        temp = words[i - 1][:]
+
+        if i % nk == 0:
+            temp = sub_word(rot_word(temp))
+            temp[0] ^= RCON[i // nk]
+
+        elif nk > 6 and i % nk == 4:
+            temp = sub_word(temp)
+
+        new_word = [
+            words[i - nk][j] ^ temp[j]
+            for j in range(4)
+        ]
+
+        words.append(new_word)
+
+    return words, nr
+
+
+def add_round_key(state, words, round_num):
+    for c in range(4):
+        for r in range(4):
+            state[r + 4 * c] ^= words[round_num * 4 + c][r]
+
+
+def sub_bytes(state):
+    for i in range(16):
+        state[i] = SBOX[state[i]]
+
+
+def inv_sub_bytes(state):
+    for i in range(16):
+        state[i] = INV_SBOX[state[i]]
+
+
+def shift_rows(state):
+    old = state[:]
+
+    for r in range(4):
+        for c in range(4):
+            state[r + 4 * c] = old[r + 4 * ((c + r) % 4)]
+
+
+def inv_shift_rows(state):
+    old = state[:]
+
+    for r in range(4):
+        for c in range(4):
+            state[r + 4 * c] = old[r + 4 * ((c - r) % 4)]
+
+
+def mix_columns(state):
+    for c in range(4):
+        i = 4 * c
+
+        a = state[i:i + 4]
+
+        state[i] = (
+            gf_mul(a[0], 2) ^
+            gf_mul(a[1], 3) ^
+            a[2] ^ a[3]
+        )
+
+        state[i + 1] = (
+            a[0] ^
+            gf_mul(a[1], 2) ^
+            gf_mul(a[2], 3) ^
+            a[3]
+        )
+
+        state[i + 2] = (
+            a[0] ^ a[1] ^
+            gf_mul(a[2], 2) ^
+            gf_mul(a[3], 3)
+        )
+
+        state[i + 3] = (
+            gf_mul(a[0], 3) ^
+            a[1] ^ a[2] ^
+            gf_mul(a[3], 2)
+        )
+
+
+def inv_mix_columns(state):
+    for c in range(4):
+        i = 4 * c
+
+        a = state[i:i + 4]
+
+        state[i] = (
+            gf_mul(a[0], 14) ^
+            gf_mul(a[1], 11) ^
+            gf_mul(a[2], 13) ^
+            gf_mul(a[3], 9)
+        )
+
+        state[i + 1] = (
+            gf_mul(a[0], 9) ^
+            gf_mul(a[1], 14) ^
+            gf_mul(a[2], 11) ^
+            gf_mul(a[3], 13)
+        )
+
+        state[i + 2] = (
+            gf_mul(a[0], 13) ^
+            gf_mul(a[1], 9) ^
+            gf_mul(a[2], 14) ^
+            gf_mul(a[3], 11)
+        )
+
+        state[i + 3] = (
+            gf_mul(a[0], 11) ^
+            gf_mul(a[1], 13) ^
+            gf_mul(a[2], 9) ^
+            gf_mul(a[3], 14)
+        )
+
+
+class AES:
+    def __init__(self, key):
+        if len(key) not in (16, 24, 32):
+            raise ValueError("неверная длина ключа")
+
+        self.words, self.nr = expand_key(key)
+
+    def encrypt_block(self, block):
+        if len(block) != 16:
+            raise ValueError("размер блока должен быть 16 байт")
+
+        state = list(block)
+
+        add_round_key(state, self.words, 0)
+
+        for rnd in range(1, self.nr):
+            sub_bytes(state)
+            shift_rows(state)
+            mix_columns(state)
+            add_round_key(state, self.words, rnd)
+
+        sub_bytes(state)
+        shift_rows(state)
+        add_round_key(state, self.words, self.nr)
+
+        return bytes(state)
+
+    def decrypt_block(self, block):
+        if len(block) != 16:
+            raise ValueError("размер блока должен быть 16 байт")
+
+        state = list(block)
+
+        add_round_key(state, self.words, self.nr)
+
+        for rnd in range(self.nr - 1, 0, -1):
+            inv_shift_rows(state)
+            inv_sub_bytes(state)
+            add_round_key(state, self.words, rnd)
+            inv_mix_columns(state)
+
+        inv_shift_rows(state)
+        inv_sub_bytes(state)
+        add_round_key(state, self.words, 0)
+
+        return bytes(state)
+
+
+def pad(data):
+    padding = 16 - len(data) % 16
+    return data + bytes([padding] * padding)
+
+
+def unpad(data):
+    if not data:
+        raise ValueError("пустые данные")
+
+    padding = data[-1]
+
+    if padding < 1 or padding > 16:
+        raise ValueError("неверное дополнение")
+
+    if data[-padding:] != bytes([padding] * padding):
+        raise ValueError("неверное дополнение")
+
+    return data[:-padding]
+
+
+def encrypt_text(aes, text):
+    data = pad(text.encode("utf-8"))
+
+    result = b""
+
+    for i in range(0, len(data), 16):
+        block = data[i:i + 16]
+        result += aes.encrypt_block(block)
+
+    return result
+
+
+def decrypt_text(aes, ciphertext):
+    if not ciphertext or len(ciphertext) % 16 != 0:
+        raise ValueError("неверная длина шифртекста")
+
+    result = b""
+
+    for i in range(0, len(ciphertext), 16):
+        block = ciphertext[i:i + 16]
+        result += aes.decrypt_block(block)
+
+    result = unpad(result)
+
+    return result.decode("utf-8")
+
+
+def choose_key():
+    print("\nвыберите вариант AES")
+    print("1. AES-128")
+    print("2. AES-192")
+    print("3. AES-256")
+
+    choice = input("ваш выбор: ")
+
+    sizes = {
+        "1": 16,
+        "2": 24,
+        "3": 32
+    }
+
+    if choice not in sizes:
+        print("неверный выбор")
+        return None
+
+    key_size = sizes[choice]
+
+    key_text = input(
+        f"введите ключ ({key_size} байт после utf-8-кодирования): "
+    )
+
+    key = key_text.encode("utf-8")
+
+    if len(key) != key_size:
+        print(f"ошибка: ключ должен занимать ровно {key_size} байт")
+        return None
+
+    return AES(key)
+
+
+def show_round_keys(aes):
+    print("\nразвёртывание ключа")
+
+    print("размер блока: 128 бит")
+    print("размер ключа:", (len(aes.words) // 4 - 7) * 32, "бит")
+    print("количество раундов:", aes.nr)
+
+    for rnd in range(aes.nr + 1):
+        round_key = b""
+
+        for i in range(4):
+            round_key += bytes(aes.words[rnd * 4 + i])
+
+        print(f"раундовый ключ {rnd}: {round_key.hex()}")
+
+
+def main():
+    while True:
+        print("\nреализация блочного шифра AES")
+        print("1. шифрование")
+        print("2. расшифрование")
+        print("3. развёртывание ключа")
+        print("0. выход")
+
+        choice = input("\nваш выбор: ")
+
+        if choice == "0":
+            print("завершение программы")
+            break
+
+        if choice not in ("1", "2", "3"):
+            print("неверный выбор")
+            continue
+
+        aes = choose_key()
+
+        if aes is None:
+            continue
+
+        try:
+            if choice == "1":
+                text = input("введите исходный текст: ")
+
+                ciphertext = encrypt_text(aes, text)
+
+                print("\nшифрование выполнено")
+                print("исходный текст:", text)
+                print("шифртекст (hex):", ciphertext.hex())
+
+                decrypted = decrypt_text(aes, ciphertext)
+
+                print("проверка расшифрования:", decrypted == text)
+
+            elif choice == "2":
+                hex_text = input(
+                    "введите шифртекст в hex: "
+                )
+
+                ciphertext = bytes.fromhex(hex_text)
+
+                decrypted = decrypt_text(aes, ciphertext)
+
+                print("\nрасшифрование выполнено")
+                print("исходный текст:", decrypted)
+
+            elif choice == "3":
+                show_round_keys(aes)
+
+        except (ValueError, UnicodeDecodeError) as error:
+            print("ошибка:", error)
+
+
+if __name__ == "__main__":
+    main()

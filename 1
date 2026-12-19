@@ -1,0 +1,132 @@
+
+# 1. Алгоритм Евклида — нахождение НОД двух чисел
+def gcd(a, b):
+    a = abs(a)
+    b = abs(b)
+
+    while b != 0:
+        a, b = b, a % b
+
+    return a
+
+
+# 2. Быстрое возведение в степень по модулю
+# Вычисление a^k mod m
+def fast_pow(a, k, m):
+    if k < 0:
+        raise ValueError("Показатель степени не может быть отрицательным")
+
+    if m <= 0:
+        raise ValueError("Модуль должен быть положительным")
+
+    y = 1
+
+    while k > 0:
+        if k % 2 != 0:
+            y = (y * a) % m
+
+        a = (a * a) % m
+        k = k // 2
+
+    return y % m
+
+
+# 3. Расширенный алгоритм Евклида
+def extended_gcd(a, b):
+    if b == 0:
+        if a < 0:
+            return -a, -1, 0
+        return a, 1, 0
+
+    d, x1, y1 = extended_gcd(b, a % b)
+
+    x = y1
+    y = x1 - (a // b) * y1
+
+    return d, x, y
+
+
+# Вычисление мультипликативного обратного элемента
+def mod_inverse(a, m):
+    if m <= 1:
+        raise ValueError("Модуль должен быть больше 1")
+
+    d, x, y = extended_gcd(a, m)
+
+    if d != 1:
+        return None
+
+    return x % m
+
+
+# 4. Китайская теорема об остатках
+# Решение системы:
+# x = a[i] (mod m[i])
+
+def chinese_remainder(a, m):
+    if len(a) != len(m) or len(m) == 0:
+        return None
+
+    # Проверяем корректность модулей
+    if any(mi <= 1 for mi in m):
+        return None
+
+    # Проверяем попарную взаимную простоту модулей
+    n = len(m)
+
+    for i in range(n):
+        for j in range(i + 1, n):
+            if gcd(m[i], m[j]) != 1:
+                return None
+
+    # Вычисляем произведение всех модулей
+    M = 1
+    for mi in m:
+        M *= mi
+
+    x = 0
+
+    for i in range(n):
+        Mi = M // m[i]
+        inverse = mod_inverse(Mi, m[i])
+
+        if inverse is None:
+            return None
+
+        x += a[i] * Mi * inverse
+
+    return x % M
+
+
+# 1. Алгоритм Евклида
+print("НОД(48, 18) =", gcd(48, 18))
+
+# 2. Быстрое возведение в степень
+print("3^4 mod 5 =", fast_pow(3, 4, 5))
+
+# 3. Мультипликативно обратный элемент
+a = 3
+m = 6
+
+result = mod_inverse(a, m)
+
+if result is None:
+    print(
+        f"Мультипликативный обратный элемент "
+        f"для a = {a} по модулю m = {m} не существует."
+    )
+else:
+    print(
+        f"Мультипликативный обратный элемент "
+        f"для a = {a} по модулю m = {m}: {result}"
+    )
+
+a = [2, 3, 2]
+m = [3, 5, 7]
+
+result = chinese_remainder(a, m)
+
+if result is None:
+    print("Нет решения системы или модули не подходят.")
+else:
+    print("Решение системы сравнений:", result)

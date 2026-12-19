@@ -1,0 +1,114 @@
+
+def input_sequence():
+    while True:
+        sequence = input("Введите двоичную последовательность: ").strip()
+        sequence = sequence.replace(" ", "")
+
+        if sequence and all(bit in "01" for bit in sequence):
+            return [int(bit) for bit in sequence]
+
+        print("Ошибка! Последовательность должна содержать только 0 и 1.")
+
+
+def polynomial_to_string(C, degree):
+    terms = []
+
+    for i in range(degree + 1):
+        if C[i] == 1:
+            power = degree - i
+
+            if power == 0:
+                terms.append("1")
+            elif power == 1:
+                terms.append("x")
+            else:
+                terms.append(f"x^{power}")
+
+    return " + ".join(terms) if terms else "0"
+
+
+def berlekamp_massey(sequence):
+    n = len(sequence)
+
+    C = [0] * (n + 1)
+    B = [0] * (n + 1)
+
+    C[0] = 1
+    B[0] = 1
+
+    L = 0
+    m = 1
+
+    for N in range(n):
+        discrepancy = sequence[N]
+
+        for i in range(1, L + 1):
+            discrepancy ^= C[i] & sequence[N - i]
+
+        if discrepancy == 1:
+            T = C.copy()
+
+            for j in range(n + 1 - m):
+                C[j + m] ^= B[j]
+
+            if 2 * L <= N:
+                L = N + 1 - L
+                B = T
+                m = 1
+            else:
+                m += 1
+        else:
+            m += 1
+
+    return C[:L + 1], L
+
+
+def restore_sequence(sequence, C, degree, count):
+    result = sequence.copy()
+
+    if degree == 0:
+        return result
+
+    for _ in range(count):
+        next_bit = 0
+
+        for i in range(1, degree + 1):
+            if C[i] == 1:
+                next_bit ^= result[-i]
+
+        result.append(next_bit)
+
+    return result
+
+
+def main():
+    sequence = input_sequence()
+
+    print("\nИсходная последовательность:")
+    print("".join(map(str, sequence)))
+
+    C, degree = berlekamp_massey(sequence)
+
+    print("\nМинимальный многочлен:")
+    print("G(x) =", polynomial_to_string(C, degree))
+
+    print("\nМинимальная длина регистра:")
+    print(degree)
+
+    # count = 20
+
+    # full_sequence = restore_sequence(
+    #     sequence, C, degree, count
+    # )
+
+    # additional_bits = full_sequence[len(sequence):]
+
+    # print("\nПродолжение последовательности:")
+    # print("".join(map(str, additional_bits)))
+
+    # print("\nПолная последовательность:")
+    # print("".join(map(str, full_sequence)))
+
+
+if __name__ == "__main__":
+    main()

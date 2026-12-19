@@ -1,0 +1,239 @@
+
+import re
+from collections import Counter
+import os
+
+ALPHABET = "abcdefghijklmnopqrstuvwxyz"
+KEY = "zyxwvutsrqponmlkjihgfedcba"
+
+# Частоты букв английского языка в процентах
+ENGLISH_FREQ = {
+    'a': 8.167, 'b': 1.492, 'c': 2.782,
+    'd': 4.253, 'e': 12.702, 'f': 2.228,
+    'g': 2.015, 'h': 6.094, 'i': 6.966,
+    'j': 0.153, 'k': 0.772, 'l': 4.025,
+    'm': 2.406, 'n': 6.749, 'o': 7.507,
+    'p': 1.929, 'q': 0.095, 'r': 5.987,
+    's': 6.327, 't': 9.056, 'u': 2.758,
+    'v': 0.978, 'w': 2.360, 'x': 0.150,
+    'y': 1.974, 'z': 0.074
+}
+
+
+def normalize(text):
+    return re.sub(r"[^a-z]", "", text.lower())
+
+
+# Шифрование простой подстановкой
+def encrypt(text):
+    key = dict(zip(ALPHABET, KEY))
+    result = ""
+
+    for char in text.lower():
+        if char in key:
+            result += key[char]
+        else:
+            result += char
+
+    return result
+
+
+# Подсчет частот символов
+def frequency_analysis(text):
+    counts = Counter(text)
+    total = len(text)
+
+    frequencies = {}
+
+    for letter in ALPHABET:
+        frequencies[letter] = counts[letter] / total * 100
+
+    return counts, frequencies
+
+
+# Криптоанализ простой подстановки
+def crack_substitution(ciphertext):
+    # Нормализация шифртекста
+    text = normalize(ciphertext)
+
+    if not text:
+        print("Ошибка: текст пуст.")
+        return "", {}
+
+    # Подсчет частот символов
+    counts, frequencies = frequency_analysis(text)
+
+    # Сортировка букв шифртекста по частоте
+    cipher_sorted = sorted(
+        ALPHABET,
+        key=lambda letter: frequencies[letter],
+        reverse=True
+    )
+
+    # Сортировка букв английского языка по частоте
+    english_sorted = sorted(
+        ALPHABET,
+        key=lambda letter: ENGLISH_FREQ[letter],
+        reverse=True
+    )
+
+    # Создание предполагаемой таблицы замен
+    substitution = {}
+
+    for cipher_letter, english_letter in zip(
+        cipher_sorted, english_sorted
+    ):
+        substitution[cipher_letter] = english_letter
+
+    # Вывод частот букв шифртекста
+    print("\nЧАСТОТНЫЙ АНАЛИЗ")
+    print("Частоты букв шифртекста:")
+
+    for letter, count in counts.most_common():
+        print(
+            f"{letter}: {count} раз, "
+            f"{frequencies[letter]:.2f}%"
+        )
+
+    # Последовательности букв по частоте
+    print("\nПОСЛЕДОВАТЕЛЬНОСТЬ БУКВ ПО ЧАСТОТЕ")
+
+    print("Реальная частота (английский язык):")
+    print("".join(english_sorted))
+
+    print("\nПолученная частота (шифртекст):")
+    print("".join(cipher_sorted))
+
+    # Расшифровка по предполагаемой таблице
+    result = ""
+
+    for letter in text:
+        result += substitution[letter]
+
+    return result, substitution
+
+
+# Подсчет процента совпадения
+def calculate_accuracy(original, decrypted):
+    original = normalize(original)
+    decrypted = normalize(decrypted)
+
+    if not original or len(original) != len(decrypted):
+        return 0
+
+    matches = sum(
+        a == b for a, b in zip(original, decrypted)
+    )
+
+    return matches / len(original) * 100
+
+
+# Анализ шифртекста из файла
+def analyze_file():
+    input_file = "text.txt"
+    output_file = "result.txt"
+    original_file = "original.txt"
+
+    print("\nАНАЛИЗ ФАЙЛА")
+
+    try:
+        with open(input_file, "r", encoding="utf-8") as file:
+            ciphertext = file.read()
+
+    except FileNotFoundError:
+        print(f"Файл {input_file} не найден.")
+        return
+
+    if not normalize(ciphertext):
+        print("Файл не содержит английских букв.")
+        return
+
+    print("Шифртекст успешно загружен.")
+
+    # Выполняем частотный анализ
+    decrypted, substitution = crack_substitution(ciphertext)
+
+    # Записываем результат в новый файл
+    with open(output_file, "w", encoding="utf-8") as file:
+        file.write(decrypted)
+
+    print(f"\nРезультат записан в файл {output_file}.")
+
+    # Проверка точности, если имеется исходный текст
+    if os.path.exists(original_file):
+        with open(original_file, "r", encoding="utf-8") as file:
+            original = file.read()
+
+        accuracy = calculate_accuracy(original, decrypted)
+
+        print(
+            f"Процент совпадения с исходным текстом: "
+            f"{accuracy:.2f}%"
+        )
+    else:
+        print(
+            "Файл original.txt не найден. "
+            "Точный процент совпадения вычислить нельзя."
+        )
+
+
+def main():
+    print("КРИПТОАНАЛИЗ ПРОСТОЙ ПОДСТАНОВКИ")
+
+    print("\n1. Зашифровать введенный текст")
+    print("2. Проанализировать текст из файла")
+
+    choice = input("\nВыберите режим: ")
+
+    if choice == "1":
+        original_text = input(
+            "\nВведите английский текст: "
+        )
+
+        normalized_text = normalize(original_text)
+
+        if not normalized_text:
+            print("Ошибка: текст должен содержать буквы a-z.")
+            return
+
+        # Шифрование
+        ciphertext = encrypt(original_text)
+
+        print("\n1. Исходный текст:")
+        print(original_text)
+
+        print("\n2. Ключ шифрования:")
+        print(ALPHABET)
+        print(KEY)
+
+        print("\n3. Шифртекст:")
+        print(ciphertext)
+
+        # Криптоанализ
+        print("\n4. ЧАСТОТНЫЙ АНАЛИЗ")
+
+        decrypted, substitution = crack_substitution(ciphertext)
+
+        print("\n5. Результат криптоанализа:")
+        print(decrypted)
+
+        # Проверка результата
+        accuracy = calculate_accuracy(
+            original_text, decrypted
+        )
+
+        print("\n6. ОЦЕНКА РЕЗУЛЬТАТА")
+        print(
+            f"Совпадение с исходным текстом: "
+            f"{accuracy:.2f}%"
+        )
+
+    elif choice == "2":
+        analyze_file()
+
+    else:
+        print("Неверный выбор.")
+
+
+if __name__ == "__main__":
+    main()

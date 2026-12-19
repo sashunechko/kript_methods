@@ -1,0 +1,660 @@
+
+# ДИСКРЕТНОЕ ЛОГАРИФМИРОВАНИЕ В GF(2^16)
+
+# f(x) = x^8 + x^4 + x^3 + x^2 + 1
+
+F_POLY_BIN = "100011101"
+F_POLY = int(F_POLY_BIN, 2)
+
+def input_element(message):
+    while True:
+        s = input(message).strip()
+
+        if not s or any(c not in "01" for c in s):
+            print("Ошибка! Введите строку только из 0 и 1.")
+            continue
+
+        if len(s) > 8:
+            print("Ошибка! Максимальная длина элемента — 8 бит.")
+            continue
+
+        return int(s, 2)
+
+def polynomial_to_string(a):
+
+    if a == 0:
+        return "0"
+
+    terms = []
+
+    for i in range(7, -1, -1):
+
+        if a & (1 << i):
+
+            if i == 0:
+                terms.append("1")
+            elif i == 1:
+                terms.append("x")
+            else:
+                terms.append(f"x^{i}")
+
+    return " + ".join(terms)
+
+def add(a, b):
+    return a ^ b
+
+
+def subtract(a, b):
+    return a ^ b
+
+def multiply(a, b):
+
+    result = 0
+
+    while b > 0:
+
+        if b & 1:
+            result ^= a
+
+        a <<= 1
+
+        if a & 0x100:
+            a ^= F_POLY
+
+        b >>= 1
+
+    return result & 0xFF
+
+
+def power(a, n):
+
+    if n < 0:
+        return power(inverse(a), -n)
+
+    result = 1
+
+    while n > 0:
+
+        if n & 1:
+            result = multiply(result, a)
+
+        a = multiply(a, a)
+
+        n >>= 1
+
+    return result
+
+# обратный элемент
+# a^(-1) = a^254
+
+def inverse(a):
+
+    if a == 0:
+        raise ZeroDivisionError(
+            "У нуля нет обратного элемента."
+        )
+
+    return power(a, 254)
+
+
+def divide(a, b):
+
+    if b == 0:
+        raise ZeroDivisionError(
+            "Деление на ноль невозможно."
+        )
+
+    return multiply(a, inverse(b))
+
+def show_element(name, a):
+
+    print(f"\n{name}")
+    print("-" * 50)
+
+    print("Двоичная запись:      ", format(a, "08b"))
+    print("Шестнадцатеричная:    ", hex(a))
+    print("Полиномиальная форма: ", polynomial_to_string(a))
+
+
+def show_result(name, result):
+
+    print(f"\n{name}")
+
+    print("Двоичная запись:      ", format(result, "08b"))
+    print("Шестнадцатеричная:    ", hex(result))
+    print("Полиномиальная форма: ", polynomial_to_string(result))
+
+
+def show_operations(a, b):
+
+    print("\n" + "=" * 55)
+    print("АРИФМЕТИЧЕСКИЕ ОПЕРАЦИИ GF(2^8)")
+    print("=" * 55)
+
+    pa = polynomial_to_string(a)
+    pb = polynomial_to_string(b)
+
+    # Сложение
+    print("\n1. СЛОЖЕНИЕ")
+
+    r = add(a, b)
+
+    print(f"({pa}) + ({pb})")
+    show_result("Результат сложения:", r)
+
+    # Вычитание
+    print("\n2. ВЫЧИТАНИЕ")
+
+    r = subtract(a, b)
+
+    print(f"({pa}) - ({pb})")
+    show_result("Результат вычитания:", r)
+
+    print("В GF(2) вычитание совпадает со сложением.")
+
+    # Умножение
+    print("\n3. УМНОЖЕНИЕ")
+
+    r = multiply(a, b)
+
+    print(f"({pa}) * ({pb}) mod f(x)")
+    show_result("Результат умножения:", r)
+
+    # Возведение в степень
+    print("\n4. ВОЗВЕДЕНИЕ В СТЕПЕНЬ")
+
+    r = power(a, 10)
+
+    print(f"({pa})^10")
+    show_result("Результат возведения в степень:", r)
+
+    # Обратный элемент
+    print("\n5. ОБРАТНЫЙ ЭЛЕМЕНТ")
+
+    if a != 0:
+
+        r = inverse(a)
+
+        print("a^(-1)(x) =", polynomial_to_string(r))
+
+        print("\nПроверка умножением:")
+        print(
+            "a(x) * a^(-1)(x) =",
+            polynomial_to_string(multiply(a, r))
+        )
+
+    else:
+        print("Для нуля обратного элемента нет.")
+
+    # Деление
+    print("\n6. ДЕЛЕНИЕ")
+
+    if b != 0:
+
+        r = divide(a, b)
+
+        print(f"({pa}) / ({pb})")
+        show_result("Результат деления:", r)
+
+    else:
+        print("Деление на ноль невозможно.")
+
+
+# ============================================================
+# ЧАСТЬ 2. ПОСТРОЕНИЕ GF(2^16)
+# g(y) = y^2 + y + x^5
+#
+
+C_BIN = "00100000"
+C = int(C_BIN, 2)
+
+# Tr(a) = a + a^2 + a^(2^2) + ... + a^(2^7)
+def trace(a):
+
+    result = 0
+    term = a
+
+    for i in range(8):
+
+        result = add(result, term)
+        term = multiply(term, term)
+
+    return result
+
+
+
+# U = A(x) + B(x)y
+def gf16_to_string(U):
+
+    A, B = U
+
+    if A == 0 and B == 0:
+        return "0"
+
+    terms = []
+
+    if A != 0:
+        terms.append(polynomial_to_string(A))
+
+    if B != 0:
+
+        if B == 1:
+            terms.append("y")
+        elif B == 2:
+            terms.append("xy")
+        else:
+            terms.append(
+                f"({polynomial_to_string(B)})y"
+            )
+
+    return " + ".join(terms)
+
+
+def input_gf16_element(name):
+
+    print(f"\nВвод элемента {name} = A(x) + B(x)y")
+
+    A = input_element("Введите A(x): ")
+    B = input_element("Введите B(x): ")
+
+    return (A, B)
+
+def show_gf16_element(name, U):
+
+    A, B = U
+
+    print(f"\n{name}")
+    print("-" * 50)
+
+    print("A(x) =", polynomial_to_string(A))
+    print("B(x) =", polynomial_to_string(B))
+
+    print("Двоичная запись A(x):", format(A, "08b"))
+    print("Двоичная запись B(x):", format(B, "08b"))
+
+    print("Шестнадцатеричная A(x):", hex(A))
+    print("Шестнадцатеричная B(x):", hex(B))
+
+    print("Элемент поля:", gf16_to_string(U))
+
+def gf16_add(U, V):
+
+    A, B = U
+    C1, D = V
+
+    return (
+        add(A, C1),
+        add(B, D)
+    )
+
+def gf16_subtract(U, V):
+
+    return gf16_add(U, V)
+
+
+
+# g(y) = y^2 + y + x^5 = 0
+#
+# y^2 = y + x^5
+#
+# (A + By)(C + Dy) =
+# (AC + x^5*BD) + (AD + BC + BD)y
+
+def gf16_multiply(U, V):
+
+    A, B = U
+    C1, D = V
+
+    AC = multiply(A, C1)
+    AD = multiply(A, D)
+    BC = multiply(B, C1)
+    BD = multiply(B, D)
+
+    # Свободный коэффициент
+    result_A = add(
+        AC,
+        multiply(C, BD)
+    )
+
+    # Коэффициент при y
+    result_B = add(
+        add(AD, BC),
+        BD
+    )
+
+    return (result_A, result_B)
+
+
+def gf16_power(U, n):
+
+    if n < 0:
+        return gf16_power(gf16_inverse(U), -n)
+
+    result = (1, 0)
+
+    while n > 0:
+
+        if n & 1:
+            result = gf16_multiply(result, U)
+
+        U = gf16_multiply(U, U)
+
+        n >>= 1
+
+    return result
+
+# U^(-1) = U^65534
+def gf16_inverse(U):
+
+    if U == (0, 0):
+        raise ZeroDivisionError(
+            "У нуля нет обратного элемента."
+        )
+
+    return gf16_power(U, 65534)
+
+def gf16_divide(U, V):
+
+    if V == (0, 0):
+        raise ZeroDivisionError(
+            "Деление на ноль невозможно."
+        )
+
+    return gf16_multiply(U, gf16_inverse(V))
+
+def show_gf16_operations(U, V):
+
+    print("\n" + "=" * 55)
+    print("АРИФМЕТИЧЕСКИЕ ОПЕРАЦИИ GF(2^16)")
+    print("=" * 55)
+
+    # Сложение
+    print("\n1. СЛОЖЕНИЕ")
+
+    R = gf16_add(U, V)
+
+    print(
+        f"({gf16_to_string(U)}) + "
+        f"({gf16_to_string(V)})"
+    )
+
+    show_gf16_element("Результат сложения:", R)
+
+    # Вычитание
+    print("\n2. ВЫЧИТАНИЕ")
+
+    R = gf16_subtract(U, V)
+
+    print(
+        f"({gf16_to_string(U)}) - "
+        f"({gf16_to_string(V)})"
+    )
+
+    show_gf16_element("Результат вычитания:", R)
+
+    print("В GF(2) вычитание совпадает со сложением.")
+
+    # Умножение
+    print("\n3. УМНОЖЕНИЕ")
+
+    print("Используется соотношение y^2 = y + x^5.")
+
+    R = gf16_multiply(U, V)
+
+    print(
+        f"({gf16_to_string(U)}) * "
+        f"({gf16_to_string(V)})"
+    )
+
+    show_gf16_element("Результат умножения:", R)
+
+    # Возведение в степень
+    print("\n4. ВОЗВЕДЕНИЕ В СТЕПЕНЬ")
+
+    R = gf16_power(U, 10)
+
+    print(f"({gf16_to_string(U)})^10")
+
+    show_gf16_element("Результат возведения в степень:", R)
+
+    # Обратный элемент
+    print("\n5. ОБРАТНЫЙ ЭЛЕМЕНТ")
+
+    if U != (0, 0):
+
+        R = gf16_inverse(U)
+
+        print("Обратный элемент U^(-1):")
+        show_gf16_element("U^(-1)", R)
+
+        CHECK = gf16_multiply(U, R)
+
+        print("\nПроверка U * U^(-1):")
+        print(gf16_to_string(CHECK))
+
+    else:
+        print("Для нуля обратного элемента нет.")
+
+    # Деление
+    print("\n6. ДЕЛЕНИЕ")
+
+    if V != (0, 0):
+
+        R = gf16_divide(U, V)
+
+        print("Формула: U / V = U * V^(-1)")
+
+        show_gf16_element("Результат деления:", R)
+
+    else:
+        print("Деление на ноль невозможно.")
+
+
+# Найти x из равенства alpha^x = beta
+# |GF(2^16)*| = 2^16 - 1 = 65535
+
+GROUP_ORDER = 65535
+
+# Простые делители числа 65535:
+# 3, 5, 17, 257
+
+PRIME_FACTORS = (3, 5, 17, 257)
+
+# Выбранный примитивный элемент:
+#
+# alpha = 1 + xy
+#
+# A(x) = 1
+# B(x) = x
+
+ALPHA = (0b00000001, 0b00000010)
+
+def is_primitive(alpha):
+
+    one = (1, 0)
+
+    if alpha == (0, 0):
+        return False
+
+    # alpha^65535 должно равняться 1
+    if gf16_power(alpha, GROUP_ORDER) != one:
+        return False
+
+    # Проверяем все простые делители порядка группы
+    for p in PRIME_FACTORS:
+
+        if gf16_power(alpha, GROUP_ORDER // p) == one:
+            return False
+
+    return True
+
+# alpha^x = beta
+# Перебираем степени alpha до нахождения beta
+
+def discrete_log(alpha, beta):
+
+    if beta == (0, 0):
+        return None
+
+    current = (1, 0)
+
+    for x in range(GROUP_ORDER):
+
+        if current == beta:
+            return x
+
+        current = gf16_multiply(current, alpha)
+
+    return None
+
+def show_discrete_log(alpha, beta):
+
+    print("\n" + "=" * 60)
+    print("ДИСКРЕТНОЕ ЛОГАРИФМИРОВАНИЕ В GF(2^16)")
+    print("=" * 60)
+
+    print("\nИспользуемый примитивный элемент:")
+
+    show_gf16_element("alpha", alpha)
+
+    print("\nПроверка примитивности:")
+
+    if not is_primitive(alpha):
+
+        print("Ошибка: alpha не является примитивным.")
+        return
+
+    print("Элемент alpha является примитивным.")
+    print("Порядок alpha равен", GROUP_ORDER)
+
+    print("\nЗаданный элемент beta:")
+
+    show_gf16_element("beta", beta)
+
+    if beta == (0, 0):
+
+        print("\nДискретный логарифм не существует.")
+        return
+
+    print("\nРешаем уравнение:")
+    print("alpha^x = beta")
+
+    x = discrete_log(alpha, beta)
+
+    if x is None:
+
+        print("\nРешение не найдено.")
+        return
+
+    print("\nНайденный дискретный логарифм:")
+    print("x =", x)
+
+    # Проверка найденного результата
+    result = gf16_power(alpha, x)
+
+    print("\nПроверка:")
+
+    print("alpha^x =", gf16_to_string(result))
+    print("beta    =", gf16_to_string(beta))
+
+    if result == beta:
+        print("\nРавенство alpha^x = beta выполняется.")
+
+# ------------------------------------------------------------
+
+print("=" * 60)
+print("АРИФМЕТИКА В КОНЕЧНОМ ПОЛЕ GF(2^8)")
+print("=" * 60)
+
+print("\nИспользуемый неприводимый многочлен:")
+print("f(x) = x^8 + x^4 + x^3 + x^2 + 1")
+print("Двоичная запись:", F_POLY_BIN)
+print("Шестнадцатеричная запись:", hex(F_POLY))
+
+print("\nВведите элементы GF(2^8).")
+
+a = input_element("Введите первый элемент a: ")
+b = input_element("Введите второй элемент b: ")
+
+print("\nВВЕДЁННЫЕ ЭЛЕМЕНТЫ GF(2^8)")
+
+show_element("Элемент a", a)
+show_element("Элемент b", b)
+
+show_operations(a, b)
+
+# ------------------------------------------------------------
+
+print("\n\n" + "=" * 60)
+print("ПОСТРОЕНИЕ ПОЛЯ GF(2^16)")
+print("=" * 60)
+
+print("\nБазовое поле:")
+print("GF(2^8) = GF(2)[x] / (f(x))")
+
+print("\nНеприводимый многочлен второй степени:")
+print("g(y) = y^2 + y + x^5")
+
+print("\nКоэффициент x^5:")
+print("Двоичная запись:", C_BIN)
+print("Полиномиальная запись:", polynomial_to_string(C))
+
+# Проверка неприводимости
+TRACE_C = trace(C)
+
+print("\nСлед коэффициента x^5:")
+print("Tr(x^5) =", TRACE_C)
+
+if TRACE_C != 1:
+
+    raise ValueError(
+        "Многочлен g(y) не является неприводимым."
+    )
+
+print("След равен 1.")
+print("Многочлен g(y) неприводим над GF(2^8).")
+
+print("\nПостроенное поле:")
+print("GF(2^16) = GF(2^8)[y] / (g(y))")
+
+print("\nКаждый элемент имеет вид:")
+print("U = A(x) + B(x)y")
+
+print("\nКоличество элементов:")
+print("256 * 256 =", 256 * 256)
+
+
+# Ввод элементов GF(2^16)
+
+print("\nВведите два элемента поля GF(2^16).")
+
+U = input_gf16_element("U")
+V = input_gf16_element("V")
+
+print("\nВВЕДЁННЫЕ ЭЛЕМЕНТЫ GF(2^16)")
+
+show_gf16_element("Элемент U", U)
+show_gf16_element("Элемент V", V)
+
+# Выполнение арифметики GF(2^16)
+
+show_gf16_operations(U, V)
+
+
+# ------------------------------------------------------------
+print("\n\n" + "=" * 60)
+print("ДИСКРЕТНОЕ ЛОГАРИФМИРОВАНИЕ")
+print("=" * 60)
+
+print("\nПримитивный элемент:")
+print("alpha = 1 + xy")
+
+print("\nДвоичная запись коэффициентов alpha:")
+print("A(x) = 00000001")
+print("B(x) = 00000010")
+
+print("\nВведите элемент beta для поиска x.")
+
+beta = input_gf16_element("beta")
+
+show_discrete_log(ALPHA, beta)
